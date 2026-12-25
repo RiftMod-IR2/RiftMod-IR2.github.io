@@ -71,6 +71,20 @@
   var statusEl=document.getElementById('status');
   var meta=document.getElementById('meta');
   var busy=false;
+  var VERSION_KEY='ustacar_preload_version';
+
+  // If this version was already downloaded before, go straight into the game.
+  (async function(){
+    try{
+      var r=await fetch('/preload-manifest.json',{cache:'no-store'});
+      if(!r.ok) return;
+      var m=await r.json();
+      var v=m.version||String(m.total||'')+'-'+(m.files||[]).length;
+      if(localStorage.getItem(VERSION_KEY)===v){
+        window.location.replace('/game.html');
+      }
+    }catch(e){}
+  })();
 
   function fmt(bytes){
     if(bytes>1024*1024*1024) return (bytes/1024/1024/1024).toFixed(2)+' گیگ';
@@ -125,6 +139,7 @@
       var results=await Promise.allSettled(workers);
       if(failed || results.some(function(x){return x.status==='rejected';})) throw new Error('download');
       fill.style.width='100%';
+      try{ localStorage.setItem(VERSION_KEY, manifest.version||String(total)+'-'+files.length); }catch(e){}
       statusEl.innerHTML='<b>دانلود کامل شد!</b> در حال ورود به بازی...';
       meta.textContent='همه فایل‌ها آماده‌ست.';
       await new Promise(function(r){setTimeout(r,500)});
