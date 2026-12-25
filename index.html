@@ -174,7 +174,7 @@
       var done=0;
       var index=0;
       var failed=false;
-      var concurrency=6;
+      var concurrency=4;
       var cache=null;
       try{ if('caches' in window) cache=await caches.open(CACHE_NAME); }catch(e){}
       // Clean files removed in the new version.
@@ -192,14 +192,25 @@
         return;
       }
       setProgress(0,total,verb);
+      async function fetchFile(name){
+        var lastErr=null;
+        for(var t=0;t<5;t++){
+          try{
+            var r=await fetch('/'+name,{cache:'no-store'});
+            if(r.ok) return r;
+            lastErr=new Error('HTTP '+r.status);
+          }catch(e){ lastErr=e; }
+          await new Promise(function(res){ setTimeout(res, 350*(t+1)); });
+        }
+        throw lastErr||new Error(name);
+      }
       async function worker(){
         while(!failed){
           var i=index++;
           if(i>=need.length) return;
           var name=need[i][0], size=need[i][1];
           try{
-            var r=await fetch('/'+name,{cache:'no-store'});
-            if(!r.ok) throw new Error(name);
+            var r=await fetchFile(name);
             if(cache){ try{ await cache.put('/'+name, r.clone()); }catch(e){} }
             var b=await r.blob();
             done+=Math.max(size, b.size);
