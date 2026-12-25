@@ -71,20 +71,9 @@
   var statusEl=document.getElementById('status');
   var meta=document.getElementById('meta');
   var busy=false;
-  var VERSION_KEY='ustacar_preload_version';
-
-  // If this version was already downloaded before, go straight into the game.
-  (async function(){
-    try{
-      var r=await fetch('/preload-manifest.json',{cache:'no-store'});
-      if(!r.ok) return;
-      var m=await r.json();
-      var v=m.version||String(m.total||'')+'-'+(m.files||[]).length;
-      if(localStorage.getItem(VERSION_KEY)===v){
-        window.location.replace('/game.html');
-      }
-    }catch(e){}
-  })();
+  var MANIFEST_KEY='ustacar_preload_manifest';
+  var CACHE_NAME='ustacar-files-v1';
+  var currentManifest=null;
 
   function fmt(bytes){
     if(bytes>1024*1024*1024) return (bytes/1024/1024/1024).toFixed(2)+' گیگ';
@@ -92,11 +81,76 @@
     if(bytes>1024) return Math.round(bytes/1024)+' کیلوبایت';
     return Math.round(bytes)+' بایت';
   }
-  function setProgress(done,total){
+  function readPrev(){
+    try{
+      var x=localStorage.getItem(MANIFEST_KEY);
+      if(!x) return null;
+      var p=JSON.parse(x);
+      return p&&p.files?p:null;
+    }catch(e){return null;}
+  }
+  function saveManifest(m){
+    var map={};
+    (m.files||[]).forEach(function(f){ map[f[0]]=f[2]; });
+    try{ localStorage.setItem(MANIFEST_KEY, JSON.stringify({version:m.version,files:map})); }catch(e){}
+  }
+  function neededFiles(m, prev){
+    var hashes=prev&&prev.files||{};
+    return (m.files||[]).filter(function(f){ return hashes[f[0]]!==f[2]; });
+  }
+  function setProgress(done,total,verb){
     var pct=total>0?Math.min(100,Math.round(done*100/total)):0;
     fill.style.width=pct+'%';
-    statusEl.innerHTML='در حال دانلود <b>'+pct+'٪</b> — '+fmt(done)+' از '+fmt(total);
+    statusEl.innerHTML=verb+' <b>'+pct+'٪</b> — '+fmt(done)+' از '+fmt(total);
   }
+
+  async function enterGame(){
+    if('serviceWorker' in navigator){
+      try{
+        await navigator.serviceWorker.register('/sw.js');
+        await navigator.serviceWorker.ready;
+        if(!navigator.serviceWorker.controller){
+          await new Promise(function(res){
+            var done=false;
+            function fin(){ if(done) return; done=true; res(); }
+            navigator.serviceWorker.addEventListener('controllerchange',fin,{once:true});
+            setTimeout(fin,2500);
+          });
+        }
+      }catch(e){}
+    }
+    window.location.href='/game.html';
+  }
+
+  // Check for updates on load. Already downloaded: go straight in.
+  (async function(){
+    if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('/sw.js').catch(function(){}); }catch(e){} }
+    try{
+      var r=await fetch('/preload-manifest.json',{cache:'no-store'});
+      if(!r.ok) return;
+      var m=await r.json();
+      currentManifest=m;
+      var prev=readPrev();
+      if(prev && prev.version===m.version){
+        window.location.replace('/game.html');
+        return;
+      }
+      if(prev){
+        var need=neededFiles(m,prev);
+        var bytes=need.reduce(function(s,f){return s+f[1]},0);
+        if(need.length===0){
+          saveManifest(m);
+          window.location.replace('/game.html');
+          return;
+        }
+        btn.textContent='به‌روزرسانی بازی ('+fmt(bytes)+')';
+        meta.textContent='فقط فایل‌های تغییرکرده دانلود می‌شن: '+fmt(bytes);
+        statusEl.textContent='یه آپدیت جدید هست. برای ورود، دکمه آپدیت رو بزن.';
+        prog.classList.add('show');
+        fill.style.width='0%';
+      }
+    }catch(e){}
+  })();
 
   async function start(){
     if(busy) return;
@@ -106,28 +160,50 @@
     prog.classList.add('show');
     meta.textContent='فایل‌ها رو ببند و منتظر باش...';
     fill.style.width='0%';
+    statusEl.className='status';
     statusEl.textContent='در حال آماده‌سازی...';
     try{
       var res=await fetch('/preload-manifest.json',{cache:'no-store'});
       if(!res.ok) throw new Error('manifest');
       var manifest=await res.json();
-      var files=manifest.files||[];
-      var total=manifest.total||files.reduce(function(s,f){return s+f[1]},0);
+      var prev=readPrev();
+      var need=neededFiles(manifest,prev);
+      var isUpdate=!!prev;
+      var verb=isUpdate?'در حال آپدیت':'در حال دانلود';
+      var total=need.reduce(function(s,f){return s+f[1]},0);
       var done=0;
       var index=0;
       var failed=false;
       var concurrency=6;
+      var cache=null;
+      try{ if('caches' in window) cache=await caches.open(CACHE_NAME); }catch(e){}
+      // Clean files removed in the new version.
+      if(cache && prev){
+        var nowMap={};
+        (manifest.files||[]).forEach(function(f){ nowMap[f[0]]=1; });
+        for(var oldName in prev.files){
+          if(!nowMap[oldName]){ try{ await cache.delete('/'+oldName); }catch(e){} }
+        }
+      }
+      if(need.length===0){
+        saveManifest(manifest);
+        statusEl.innerHTML='<b>همه فایل‌ها آماده‌ست!</b> در حال ورود به بازی...';
+        await enterGame();
+        return;
+      }
+      setProgress(0,total,verb);
       async function worker(){
         while(!failed){
           var i=index++;
-          if(i>=files.length) return;
-          var name=files[i][0], size=files[i][1];
+          if(i>=need.length) return;
+          var name=need[i][0], size=need[i][1];
           try{
-            var r=await fetch('/'+name,{cache:'default'});
+            var r=await fetch('/'+name,{cache:'no-store'});
             if(!r.ok) throw new Error(name);
+            if(cache){ try{ await cache.put('/'+name, r.clone()); }catch(e){} }
             var b=await r.blob();
             done+=Math.max(size, b.size);
-            setProgress(Math.min(done,total), total);
+            setProgress(Math.min(done,total), total, verb);
           }catch(e){
             failed=true;
             throw e;
@@ -139,11 +215,11 @@
       var results=await Promise.allSettled(workers);
       if(failed || results.some(function(x){return x.status==='rejected';})) throw new Error('download');
       fill.style.width='100%';
-      try{ localStorage.setItem(VERSION_KEY, manifest.version||String(total)+'-'+files.length); }catch(e){}
-      statusEl.innerHTML='<b>دانلود کامل شد!</b> در حال ورود به بازی...';
+      saveManifest(manifest);
+      statusEl.innerHTML=isUpdate?'<b>آپدیت کامل شد!</b> در حال ورود به بازی...':'<b>دانلود کامل شد!</b> در حال ورود به بازی...';
       meta.textContent='همه فایل‌ها آماده‌ست.';
-      await new Promise(function(r){setTimeout(r,500)});
-      window.location.href='/game.html';
+      await new Promise(function(r){setTimeout(r,300)});
+      await enterGame();
     }catch(e){
       busy=false;
       btn.disabled=false;

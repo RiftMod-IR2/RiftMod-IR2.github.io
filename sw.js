@@ -28,3 +28,25 @@ self.addEventListener('notificationclick', (event) => {
     })
   );
 });
+
+// ---- Game files cache: allows incremental updates from the landing page ----
+const USTACAR_CACHE = 'ustacar-files-v1';
+
+self.addEventListener('install', (event) => {
+  self.skipWaiting();
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(self.clients.claim());
+});
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin) return;
+  if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/preload-manifest.json' || url.pathname === '/sw.js') return;
+  event.respondWith(
+    caches.open(USTACAR_CACHE).then((cache) => cache.match(req).then((cached) => cached || fetch(req)))
+  );
+});
