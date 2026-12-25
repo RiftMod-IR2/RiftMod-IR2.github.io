@@ -46,6 +46,18 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
   if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/preload-manifest.json' || url.pathname === '/sw.js') return;
+  if (url.pathname === '/game.html') {
+    event.respondWith(
+      fetch(req).then((res) => {
+        if (res && res.ok) {
+          const copy = res.clone();
+          caches.open(USTACAR_CACHE).then((cache) => cache.put(req, copy));
+        }
+        return res;
+      }).catch(() => caches.open(USTACAR_CACHE).then((cache) => cache.match(req)))
+    );
+    return;
+  }
   event.respondWith(
     caches.open(USTACAR_CACHE).then((cache) => cache.match(req).then((cached) => cached || fetch(req)))
   );
