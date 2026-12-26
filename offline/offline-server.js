@@ -2318,6 +2318,13 @@ var onlinePlayers = [], boardAt = 0;
 var bootP = Promise.resolve();
 
 function jwtToken() { try { return localStorage.getItem(CONFIG.TOKEN_KEY); } catch (e) { return null; } }
+/* local-first save: every change is written to the phone right away and marked pending;
+   the pending flag survives closing the app, so nothing is lost while the internet is weak. */
+var PENDING_KEY = 'ustacar_pending_v1';
+var cloudGen = 0;
+function pendingKey() { var u = ''; try { u = localStorage.getItem(UID_KEY) || ''; } catch (e) {} return PENDING_KEY + ':' + u; }
+function setPending(v) { try { if (v) localStorage.setItem(pendingKey(), String(Date.now())); else localStorage.removeItem(pendingKey()); } catch (e) {} }
+function isPending() { try { return !!localStorage.getItem(pendingKey()); } catch (e) { return false; } }
 function jsonResponse(status, data) { return new Response(JSON.stringify(data), { status: status, headers: { 'Content-Type': 'application/json' } }); }
 function apiReal(method, path, body, timeoutMs, keepalive) {
   var headers = { 'Content-Type': 'application/json' };
@@ -2345,10 +2352,22 @@ function loadCloud() {
     if (r.status === 401) { var e = new Error('unauthorized'); e.code = 401; throw e; }
     if (r.status !== 200 || !r.data) throw new Error('save http ' + r.status);
     if (r.data.userId) { try { localStorage.setItem(UID_KEY, r.data.userId); } catch (x) {} }
+    var loc = loadState();
+    var pend = isPending();
+    // the phone has changes that were never sent: keep the phone save and send it later
+    if (pend && loc && loc.profile) {
+      S = loc; cloudRev = r.data.rev || 0; cloudDirty = true; cloudConflict = false; ensureCreatorTitleLocal(); disableOstadReza(S); save(); scheduleCloud();
+      return { found: true };
+    }
     if (r.data.exists && r.data.data && r.data.data.profile) {
       S = r.data.data; cloudRev = r.data.rev; cloudDirty = false; cloudConflict = false; ensureCreatorTitleLocal();
       var _guideChanged = disableOstadReza(S); save();
-      if (_guideChanged) { cloudDirty = true; scheduleCloud(); }
+      if (_guideChanged) { cloudDirty = true; cloudGen++; setPending(true); scheduleCloud(); }
+      return { found: true };
+    }
+    // no cloud save yet but the phone has one (the first save never reached the server)
+    if (loc && loc.profile) {
+      S = loc; cloudRev = 0; cloudDirty = true; cloudConflict = false; ensureCreatorTitleLocal(); save(); setPending(true); scheduleCloud();
       return { found: true };
     }
     return { found: false, user: r.data.user, userId: r.data.userId };
@@ -2361,8 +2380,8 @@ function bootOnline() {
     return waitUC().then(function () { return createFresh({ userId: r.userId, username: r.user.username, displayName: r.user.displayName, cityId: r.user.cityId }); });
   }).catch(function (e) {
     if (e && e.code === 401) { try { localStorage.removeItem(CONFIG.TOKEN_KEY); localStorage.removeItem(UID_KEY); } catch (x) {} S = null; return; }
-    // server unreachable: continue from the local cache, sync later
-    S = loadState(); if (S) { cloudDirty = true; scheduleCloud(); }
+    // server unreachable: continue from the phone save, sync later
+    S = loadState(); if (S) { cloudDirty = true; setPending(true); scheduleCloud(); }
   });
 }
 function authFlow(kind, body) {
@@ -2395,23 +2414,30 @@ function ensureCreatorTitleLocal() {
     p.activeTitle = null;
   }
 }
-function cloudMark() { cloudDirty = true; scheduleCloud(); }
+function cloudMark() { cloudDirty = true; cloudGen++; setPending(true); scheduleCloud(); }
 function scheduleCloud() {
   if (cloudTimer || !CONFIG.ONLINE) return;
   var wait = Math.max(1500, 8000 - (Date.now() - cloudLast));
   cloudTimer = setTimeout(function () { cloudTimer = null; cloudPush(); }, wait);
 }
+window.addEventListener('online', function () { if (CONFIG.ONLINE && cloudDirty) { if (cloudTimer) { clearTimeout(cloudTimer); cloudTimer = null; } cloudPush(); } });
+setInterval(function () {
+  if (!CONFIG.ONLINE || !S || !jwtToken()) return;
+  if ((cloudDirty || isPending()) && !cloudBusy && !cloudConflict) cloudPush();
+}, 12000);
 function cloudPush(keepalive) {
   if (!CONFIG.ONLINE || !S || !jwtToken() || cloudBusy || cloudConflict || !cloudDirty) return Promise.resolve();
   ensureCreatorTitleLocal();
+  save();
+  var g0 = cloudGen;
   cloudBusy = true; cloudDirty = false;
   return apiReal('PUT', '/api/save', { data: S, baseRev: cloudRev }, 30000, keepalive).then(function (r) {
     cloudBusy = false; cloudLast = Date.now();
-    if (r.status === 200 && r.data && r.data.rev) { cloudRev = r.data.rev; if (cloudDirty) scheduleCloud(); }
+    if (r.status === 200 && r.data && r.data.rev) { cloudRev = r.data.rev; if (g0 === cloudGen && !cloudDirty) setPending(false); if (cloudDirty) scheduleCloud(); }
     else if (r.status === 409) { cloudConflict = true; resolveConflict(); }
     else if (r.status === 401) { try { localStorage.removeItem(CONFIG.TOKEN_KEY); } catch (x) {} location.reload(); }
-    else { cloudDirty = true; scheduleCloud(); }
-  }, function () { cloudBusy = false; cloudDirty = true; scheduleCloud(); });
+    else { cloudDirty = true; setPending(true); scheduleCloud(); }
+  }, function () { cloudBusy = false; cloudDirty = true; setPending(true); scheduleCloud(); });
 }
 function saveProgress(s) {
   try {
@@ -2434,8 +2460,9 @@ function resolveConflict(force) {
     if (r.status !== 200 || !r.data || !r.data.exists || !r.data.data || !r.data.data.profile) { cloudConflict = false; return; }
     if (!force && r.data.rev === cloudRev) { cloudConflict = false; return; }
     var serverSave = r.data.data;
-    if (cloudRev === 0 && saveProgress(S) > saveProgress(serverSave)) {
-      cloudRev = r.data.rev; cloudConflict = false; cloudBusy = false; cloudDirty = true; save();
+    // the phone save has unsent changes: it stays the truth and goes up on top of the server copy
+    if (isPending() || (cloudRev === 0 && saveProgress(S) > saveProgress(serverSave))) {
+      cloudRev = r.data.rev; cloudConflict = false; cloudBusy = false; cloudDirty = true; cloudGen++; save(); setPending(true);
       cloudPush();
       pushEvent('state:refresh', {});
       return;
@@ -2535,7 +2562,7 @@ function handle(method, path, search, body) {
       var snap = (CONFIG.ONLINE && method !== 'GET') ? JSON.stringify(S) : null, out;
       try { out = R[i].fn(m, body || {}, q); }
       catch (err) { if (snap) S = JSON.parse(snap); throw err; }
-      if (S) { pinMoney(); saveSoon(); if (CONFIG.ONLINE && method !== 'GET') cloudMark(); }
+      if (S) { pinMoney(); if (CONFIG.ONLINE && method !== 'GET') { save(); cloudMark(); } else saveSoon(); }
       return out;
     }
   }
