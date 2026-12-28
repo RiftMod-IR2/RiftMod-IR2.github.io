@@ -105,6 +105,7 @@
     channel=beta?'beta':'stable';
     manifestUrl=beta?'/preload-manifest-beta.json':'/preload-manifest.json';
     gameUrl=beta?'/beta/game.html':'/game.html';
+    if(beta){ try{ window.location.replace('/beta2/index.html'); }catch(e){} }
   }
 
   function fmt(bytes){
