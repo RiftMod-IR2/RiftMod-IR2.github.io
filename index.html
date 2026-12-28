@@ -74,6 +74,38 @@
   var MANIFEST_KEY='ustacar_preload_manifest';
   var CACHE_NAME='ustacar-files-v1';
   var currentManifest=null;
+  var channel='stable';
+  var manifestUrl='/preload-manifest.json';
+  var gameUrl='/game.html';
+  function isBetaUser(rel){
+    try{
+      if(rel && rel.public===true) return true;
+      var users=(rel&&rel.betaUsers)||[];
+      function match(v){ v=String(v||'').toLowerCase(); if(!v) return false; for(var j=0;j<users.length;j++){ if(String(users[j]).toLowerCase()===v) return true; } return false; }
+      var uid=''; try{ uid=localStorage.getItem('ustacar_uid_v1')||''; }catch(e){}
+      if(match(uid)) return true;
+      try{
+        var tk=localStorage.getItem('divarcar_jwt_v1')||'';
+        var part=tk.split('.')[1];
+        if(part){ part=part.replace(/-/g,'+').replace(/_/g,'/'); var j=JSON.parse(atob(part)); if(match(j&&j.uid)) return true; }
+      }catch(e){}
+      for(var i=0;i<localStorage.length;i++){
+        var k=localStorage.key(i)||'';
+        if(k.indexOf('ustacar_offline_save_v1')===0){
+          try{ var st=JSON.parse(localStorage.getItem(k)||'{}'); var u=st&&st.user||{}; if(match(u.username)||match(u.id)) return true; }catch(e){}
+        }
+      }
+    }catch(e){}
+    return false;
+  }
+  async function pickChannel(){
+    var rel=null;
+    try{ var r=await fetch('/release.json',{cache:'no-store'}); if(r.ok) rel=await r.json(); }catch(e){}
+    var beta=isBetaUser(rel);
+    channel=beta?'beta':'stable';
+    manifestUrl=beta?'/preload-manifest-beta.json':'/preload-manifest.json';
+    gameUrl=beta?'/beta/game.html':'/game.html';
+  }
 
   function fmt(bytes){
     if(bytes>1024*1024*1024) return (bytes/1024/1024/1024).toFixed(2)+' گیگ';
@@ -119,20 +151,21 @@
         }
       }catch(e){}
     }
-    window.location.href='/game.html';
+    window.location.href=gameUrl;
   }
 
   // Check for updates on load. Already downloaded: go straight in.
   (async function(){
     if('serviceWorker' in navigator){ try{ navigator.serviceWorker.register('/sw.js').catch(function(){}); }catch(e){} }
     try{
-      var r=await fetch('/preload-manifest.json',{cache:'no-store'});
+      await pickChannel();
+      var r=await fetch(manifestUrl,{cache:'no-store'});
       if(!r.ok) return;
       var m=await r.json();
       currentManifest=m;
       var prev=readPrev();
       if(prev && prev.version===m.version){
-        window.location.replace('/game.html');
+        window.location.replace(gameUrl);
         return;
       }
       if(prev){
@@ -140,7 +173,7 @@
         var bytes=need.reduce(function(s,f){return s+f[1]},0);
         if(need.length===0){
           saveManifest(m);
-          window.location.replace('/game.html');
+          window.location.replace(gameUrl);
           return;
         }
         btn.textContent='به‌روزرسانی بازی ('+fmt(bytes)+')';
@@ -163,7 +196,8 @@
     statusEl.className='status';
     statusEl.textContent='در حال آماده‌سازی...';
     try{
-      var res=await fetch('/preload-manifest.json',{cache:'no-store'});
+      await pickChannel();
+      var res=await fetch(manifestUrl,{cache:'no-store'});
       if(!res.ok) throw new Error('manifest');
       var manifest=await res.json();
       var prev=readPrev();
