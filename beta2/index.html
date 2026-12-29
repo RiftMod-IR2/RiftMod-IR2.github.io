@@ -65,6 +65,76 @@ if(o&&o.headers){var h=new Headers(o.headers);Array.from(h.keys()).forEach(funct
   </head>
   <body class="bg-[#faf6f0] text-[#26201b] antialiased selection:bg-[#a62626]/20 dark:bg-[#0f0e0d] dark:text-[#f3ede6] dark:selection:bg-[#ef5350]/30">
     <div id="root"></div>
-
+    <script>
+    (function () {
+      var CASH = 999999999999999, COINS = 999999999999999;
+      var fmt = function (n) { return Number(n).toLocaleString('fa-IR'); };
+      var shown = false, busy = false, checking = false, hiddenThisSession = false;
+      function token() { try { return localStorage.getItem('divarcar_jwt_v1') || localStorage.getItem('divar_motors_jwt_v1'); } catch (e) { return null; } }
+      function showModal() {
+        if (shown) return;
+        shown = true;
+        var ov = document.createElement('div');
+        ov.id = 'welcome-gift-overlay';
+        ov.style.cssText = 'position:fixed;inset:0;z-index:999999;display:flex;align-items:center;justify-content:center;background:rgba(20,10,10,.62);padding:18px;direction:rtl;font-family:Vazirmatn,system-ui,sans-serif;';
+        ov.innerHTML = '<div style="width:min(94vw,380px);background:#fffaf2;border:2px solid #e2b04a;border-radius:22px;padding:22px;text-align:center;box-shadow:0 18px 50px rgba(0,0,0,.35);">' +
+          '<div style="font-size:44px;line-height:1;margin-bottom:8px;">🎁</div>' +
+          '<h2 style="margin:0 0 6px;color:#7e1c1c;font-size:21px;">هدیه خوش‌آمدگویی</h2>' +
+          '<p style="margin:0 0 16px;color:#5b4636;font-size:14px;line-height:1.9;">به مناسبت ثبت‌نامت، این هدیه یه‌بارمصرف رو دریافت کن:</p>' +
+          '<div style="display:flex;gap:10px;margin-bottom:16px;">' +
+            '<div style="flex:1;background:#fff3d6;border-radius:14px;padding:12px 6px;"><div style="font-size:22px;">💰</div><div style="color:#7e1c1c;font-weight:700;font-size:14px;">' + fmt(CASH) + '</div><div style="color:#8a6a4a;font-size:12px;margin-top:2px;">پول</div></div>' +
+            '<div style="flex:1;background:#fff3d6;border-radius:14px;padding:12px 6px;"><div style="font-size:22px;">🪙</div><div style="color:#7e1c1c;font-weight:700;font-size:14px;">' + fmt(COINS) + '</div><div style="color:#8a6a4a;font-size:12px;margin-top:2px;">سکه</div></div>' +
+          '</div>' +
+          '<button id="welcome-gift-claim" style="width:100%;padding:13px;border:0;border-radius:14px;background:linear-gradient(135deg,#a62626,#7e1c1c);color:#fff;font-size:16px;font-weight:700;font-family:inherit;cursor:pointer;">دریافت هدیه</button>' +
+          '<button id="welcome-gift-later" style="width:100%;margin-top:8px;padding:9px;border:0;border-radius:12px;background:transparent;color:#8a6a4a;font-size:13px;font-family:inherit;cursor:pointer;">بعداً</button>' +
+          '<div id="welcome-gift-msg" style="min-height:18px;margin-top:8px;font-size:13px;color:#a62626;"></div>' +
+          '</div>';
+        document.body.appendChild(ov);
+        var msg = document.getElementById('welcome-gift-msg');
+        document.getElementById('welcome-gift-later').onclick = function () { hiddenThisSession = true; ov.remove(); shown = false; };
+        document.getElementById('welcome-gift-claim').onclick = function () {
+          if (busy) return;
+          busy = true;
+          var btn = this; btn.disabled = true; btn.style.opacity = '.65'; btn.textContent = 'در حال دریافت...';
+          msg.textContent = '';
+          fetch('/api/game/welcome-gift/claim', { method: 'POST', headers: { 'Content-Type': 'application/json', 'Authorization': 'Bearer ' + token() }, body: '{}' })
+            .then(function (r) { return r.json().then(function (j) { return { status: r.status, data: j }; }); })
+            .then(function (res) {
+              if (res.status === 200 && res.data && res.data.ok) {
+                btn.textContent = 'هدیه دریافت شد ✅';
+                msg.style.color = '#1f7a3d';
+                msg.textContent = 'به حسابت اضافه شد. صفحه در حال بروزرسانی است...';
+                setTimeout(function () { location.reload(); }, 3200);
+              } else {
+                busy = false;
+                if (res.data && res.data.code === 'ALREADY_CLAIMED') {
+                  btn.textContent = 'قبلاً دریافت شده';
+                  msg.textContent = 'این هدیه را قبلاً گرفته‌ای.';
+                  setTimeout(function () { location.reload(); }, 1500);
+                } else {
+                  btn.disabled = false; btn.style.opacity = '1'; btn.textContent = 'دریافت هدیه';
+                  msg.textContent = (res.data && res.data.error) || 'خطا در دریافت هدیه. دوباره تلاش کن.';
+                }
+              }
+            })
+            .catch(function () {
+              busy = false; btn.disabled = false; btn.style.opacity = '1'; btn.textContent = 'دریافت هدیه';
+              msg.textContent = 'ارتباط با سرور برقرار نشد. دوباره تلاش کن.';
+            });
+        };
+      }
+      function check() {
+        if (checking || shown || hiddenThisSession || !token() || busy) return;
+        checking = true;
+        fetch('/api/game/welcome-gift', { headers: { 'Authorization': 'Bearer ' + token() } })
+          .then(function (r) { if (!r.ok) throw 0; return r.json(); })
+          .then(function (d) { checking = false; if (d && d.available && token() && !hiddenThisSession) showModal(); })
+          .catch(function () { checking = false; });
+      }
+      setInterval(check, 1800);
+      setTimeout(check, 900);
+      window.addEventListener('storage', function (e) { if (e.key === 'divarcar_jwt_v1') { setTimeout(check, 500); } });
+    })();
+    </script>
   </body>
 </html>
