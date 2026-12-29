@@ -104,8 +104,7 @@
     var beta=isBetaUser(rel);
     channel=beta?'beta':'stable';
     manifestUrl=beta?'/preload-manifest-beta.json':'/preload-manifest.json';
-    gameUrl=beta?'/beta/game.html':'/game.html';
-    if(beta){ try{ window.location.replace('/beta2/index.html'); }catch(e){} }
+    gameUrl=beta?'/beta2/index.html':'/game.html';
   }
 
   function fmt(bytes){
