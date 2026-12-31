@@ -208,9 +208,23 @@
       var done=0;
       var index=0;
       var failed=false;
-      var concurrency=4;
+      var concurrency=2;
       var cache=null;
       try{ if('caches' in window) cache=await caches.open(CACHE_NAME); }catch(e){}
+      if(cache){
+        var pending=[];
+        for(var ci=0;ci<need.length;ci++){
+          try{ var hit=await cache.match('/'+need[ci][0],{ignoreSearch:true}); }catch(e){ hit=null; }
+          if(hit){ done+=need[ci][1]; } else { pending.push(need[ci]); }
+        }
+        need=pending;
+        if(need.length===0){
+          saveManifest(manifest);
+          statusEl.innerHTML='<b>همه فایل‌ها آماده‌ست!</b> در حال ورود به بازی...';
+          await enterGame();
+          return;
+        }
+      }
       // Clean files removed in the new version.
       if(cache && prev){
         var nowMap={};
@@ -225,16 +239,19 @@
         await enterGame();
         return;
       }
-      setProgress(0,total,verb);
+      setProgress(done,total,verb);
       async function fetchFile(name){
         var lastErr=null;
-        for(var t=0;t<5;t++){
+        for(var t=0;t<12;t++){
+          var ctrl=null, timer=null;
           try{
-            var r=await fetch('/'+name,{cache:'no-store'});
+            try{ ctrl=new AbortController(); timer=setTimeout(function(){ try{ctrl.abort();}catch(e){} }, 25000); }catch(e){}
+            var r=await fetch('/'+name,{cache:'no-store', signal: ctrl?ctrl.signal:undefined});
+            if(timer) clearTimeout(timer);
             if(r.ok) return r;
             lastErr=new Error('HTTP '+r.status);
-          }catch(e){ lastErr=e; }
-          await new Promise(function(res){ setTimeout(res, 350*(t+1)); });
+          }catch(e){ lastErr=e; if(timer) clearTimeout(timer); }
+          await new Promise(function(res){ setTimeout(res, Math.min(4000, 400*(t+1))); });
         }
         throw lastErr||new Error(name);
       }
