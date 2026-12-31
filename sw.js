@@ -1,4 +1,4 @@
-// Service Worker for UstaCar Web Push (VAPID) + offline cache
+// Service Worker for UstaCar Web Push (VAPID) + fast offline cache
 self.addEventListener('push', (event) => {
   if (!event.data) return;
   let data = { title: 'اوستاکار', body: 'رویداد جدید در بازار خودرو', route: { tab: 'home' } };
@@ -29,8 +29,10 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// ---- Game files cache: network-first so updates always arrive ----
-const USTACAR_CACHE = 'ustacar-files-v2';
+// ---- Game files cache ----
+// HTML pages: always network-first so new versions arrive.
+// Static files (js/css/images/audio): cache-first, refreshed in background.
+const USTACAR_CACHE = 'ustacar-files-v3';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -39,10 +41,18 @@ self.addEventListener('install', (event) => {
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys()
-      .then((keys) => Promise.all(keys.filter((k) => k === 'ustacar-files-v1').map((k) => caches.delete(k))))
+      .then((keys) => Promise.all(keys.filter((k) => k === 'ustacar-files-v1' || k === 'ustacar-files-v2').map((k) => caches.delete(k))))
       .then(() => self.clients.claim())
   );
 });
+
+function putInCache(req, res) {
+  if (res && res.ok) {
+    const copy = res.clone();
+    caches.open(USTACAR_CACHE).then((cache) => cache.put(req, copy));
+  }
+  return res;
+}
 
 self.addEventListener('fetch', (event) => {
   const req = event.request;
@@ -51,17 +61,31 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin) return;
   if (url.pathname === '/sw.js') return;
 
+  const isHtml =
+    req.mode === 'navigate' ||
+    url.pathname.endsWith('/') ||
+    url.pathname.endsWith('.html') ||
+    url.pathname.endsWith('.json');
+
+  if (isHtml) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => putInCache(req, res))
+        .catch(() =>
+          caches.open(USTACAR_CACHE).then((cache) => cache.match(req, { ignoreSearch: true }))
+        )
+    );
+    return;
+  }
+
   event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res && res.ok) {
-          const copy = res.clone();
-          caches.open(USTACAR_CACHE).then((cache) => cache.put(req, copy));
-        }
-        return res;
+    caches.open(USTACAR_CACHE).then((cache) =>
+      cache.match(req, { ignoreSearch: true }).then((cached) => {
+        const network = fetch(req)
+          .then((res) => putInCache(req, res))
+          .catch(() => cached);
+        return cached || network;
       })
-      .catch(() =>
-        caches.open(USTACAR_CACHE).then((cache) => cache.match(req, { ignoreSearch: true }))
-      )
+    )
   );
 });
