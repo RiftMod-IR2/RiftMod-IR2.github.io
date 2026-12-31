@@ -137,5 +137,10 @@ if(o&&o.headers){var h=new Headers(o.headers);Array.from(h.keys()).forEach(funct
       window.addEventListener('storage', function (e) { if (e.key === 'divarcar_jwt_v1') { setTimeout(check, 500); } });
     })();
     </script>
+    <script>
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.register('/sw.js').then(function (r) { try { r.update(); } catch (e) {} }).catch(function () {});
+      }
+    </script>
   </body>
 </html>

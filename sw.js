@@ -1,4 +1,4 @@
-// Service Worker for UstaCar Web Push (VAPID)
+// Service Worker for UstaCar Web Push (VAPID) + offline cache
 self.addEventListener('push', (event) => {
   if (!event.data) return;
   let data = { title: 'اوستاکار', body: 'رویداد جدید در بازار خودرو', route: { tab: 'home' } };
@@ -29,15 +29,19 @@ self.addEventListener('notificationclick', (event) => {
   );
 });
 
-// ---- Game files cache: allows incremental updates from the landing page ----
-const USTACAR_CACHE = 'ustacar-files-v1';
+// ---- Game files cache: network-first so updates always arrive ----
+const USTACAR_CACHE = 'ustacar-files-v2';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
 });
 
 self.addEventListener('activate', (event) => {
-  event.waitUntil(self.clients.claim());
+  event.waitUntil(
+    caches.keys()
+      .then((keys) => Promise.all(keys.filter((k) => k === 'ustacar-files-v1').map((k) => caches.delete(k))))
+      .then(() => self.clients.claim())
+  );
 });
 
 self.addEventListener('fetch', (event) => {
@@ -45,20 +49,19 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname === '/' || url.pathname === '/index.html' || url.pathname === '/preload-manifest.json' || url.pathname === '/sw.js') return;
-  if (url.pathname === '/game.html') {
-    event.respondWith(
-      fetch(req).then((res) => {
+  if (url.pathname === '/sw.js') return;
+
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
         if (res && res.ok) {
           const copy = res.clone();
           caches.open(USTACAR_CACHE).then((cache) => cache.put(req, copy));
         }
         return res;
-      }).catch(() => caches.open(USTACAR_CACHE).then((cache) => cache.match(req)))
-    );
-    return;
-  }
-  event.respondWith(
-    caches.open(USTACAR_CACHE).then((cache) => cache.match(req).then((cached) => cached || fetch(req)))
+      })
+      .catch(() =>
+        caches.open(USTACAR_CACHE).then((cache) => cache.match(req, { ignoreSearch: true }))
+      )
   );
 });
