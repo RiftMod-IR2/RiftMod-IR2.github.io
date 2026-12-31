@@ -69,7 +69,7 @@ self.addEventListener('fetch', (event) => {
 
   if (isHtml) {
     event.respondWith(
-      fetch(req)
+      fetch(req, { cache: 'no-store' })
         .then((res) => putInCache(req, res))
         .catch(() =>
           caches.open(USTACAR_CACHE).then((cache) => cache.match(req, { ignoreSearch: true }))
