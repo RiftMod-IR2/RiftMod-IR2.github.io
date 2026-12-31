@@ -81,10 +81,8 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     caches.open(USTACAR_CACHE).then((cache) =>
       cache.match(req, { ignoreSearch: true }).then((cached) => {
-        const network = fetch(req)
-          .then((res) => putInCache(req, res))
-          .catch(() => cached);
-        return cached || network;
+        if (cached) return cached;
+        return fetch(req);
       })
     )
   );

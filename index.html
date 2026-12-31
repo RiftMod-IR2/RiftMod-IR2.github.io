@@ -242,16 +242,27 @@
       setProgress(done,total,verb);
       async function fetchFile(name){
         var lastErr=null;
-        for(var t=0;t<12;t++){
+        for(var t=0;t<6;t++){
           var ctrl=null, timer=null;
           try{
-            try{ ctrl=new AbortController(); timer=setTimeout(function(){ try{ctrl.abort();}catch(e){} }, 25000); }catch(e){}
+            try{ ctrl=new AbortController(); timer=setTimeout(function(){ try{ctrl.abort();}catch(e){} }, 20000); }catch(e){}
             var r=await fetch('/'+name,{cache:'no-store', signal: ctrl?ctrl.signal:undefined});
-            if(timer) clearTimeout(timer);
-            if(r.ok) return r;
-            lastErr=new Error('HTTP '+r.status);
+            if(!r.ok) throw new Error('HTTP '+r.status);
+            var buf=await r.arrayBuffer();
+            if(timer){ clearTimeout(timer); timer=null; }
+            if(!buf || !buf.byteLength) throw new Error('empty');
+            if(cache){
+              try{
+                var ctype=r.headers.get('content-type')||'application/octet-stream';
+                await Promise.race([
+                  cache.put('/'+name, new Response(buf,{headers:{'Content-Type':ctype}})),
+                  new Promise(function(_,rej){ setTimeout(function(){ rej(new Error('cache timeout')); }, 12000); })
+                ]);
+              }catch(e){}
+            }
+            return buf.byteLength;
           }catch(e){ lastErr=e; if(timer) clearTimeout(timer); }
-          await new Promise(function(res){ setTimeout(res, Math.min(4000, 400*(t+1))); });
+          await new Promise(function(res){ setTimeout(res, Math.min(3000, 300*(t+1))); });
         }
         throw lastErr||new Error(name);
       }
@@ -261,10 +272,8 @@
           if(i>=need.length) return;
           var name=need[i][0], size=need[i][1];
           try{
-            var r=await fetchFile(name);
-            if(cache){ try{ await cache.put('/'+name, r.clone()); }catch(e){} }
-            var b=await r.blob();
-            done+=Math.max(size, b.size);
+            var got=await fetchFile(name);
+            done+=Math.max(size, got);
             setProgress(Math.min(done,total), total, verb);
           }catch(e){
             failed=true;
