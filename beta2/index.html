@@ -142,5 +142,19 @@ if(o&&o.headers){var h=new Headers(o.headers);Array.from(h.keys()).forEach(funct
         navigator.serviceWorker.register('/sw.js').then(function (r) { try { r.update(); } catch (e) {} }).catch(function () {});
       }
     </script>
-  </body>
+  <script>
+(function(){
+  var OK = new Set(["peugeot_206_t5", "peugeot_206_t2", "pride_111", "pride_131", "pride_132", "peugeot_405", "tiba", "tiba2", "saina", "quick", "rio", "arisan", "samand", "rana_plus", "peugeot_pars", "soren", "dena", "dena_plus", "shahin", "tara", "paykan", "lancer", "accord", "civic", "renault5", "beetle", "jeep", "impala", "proton_wira", "benz_190e", "benz_s500", "benz_e200", "benz_c200", "bmw_528i", "bmw_320i", "bmw_x5", "porsche_macan", "porsche_cayenne", "maserati_ghibli", "genesis_g80", "peugeot_405_mi16", "lamborghini_huracan", "toyota_supra_fnf", "toyota_supra_mk4"]);
+  function clean(){
+    document.querySelectorAll('select[aria-label="مدل خودرو"] option').forEach(function(o){
+      if(o.value!=='all' && !OK.has(o.value)) o.remove();
+    });
+  }
+  var mo=new MutationObserver(clean);
+  mo.observe(document.documentElement,{childList:true,subtree:true});
+  setInterval(clean,1000);
+  clean();
+})();
+</script>
+</body>
 </html>
