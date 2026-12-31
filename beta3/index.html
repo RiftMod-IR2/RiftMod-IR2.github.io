@@ -52,7 +52,7 @@
 (function(){var B='https://ustacar-api.go.altare.global';var f=window.fetch;
 var keep=['authorization','content-type'];
 window.fetch=function(u,o){try{var s=typeof u==='string'?u:(u&&u.url)||'';
-if(s.indexOf('/api/')===0)u=B+s;else if(s.indexOf(location.origin+'/api/')===0)u=B+s.slice(location.origin.length);
+if(s.indexOf('/api/')===0)u=B+s;else if(s.indexOf(location.origin+'/api/')===0)u=B+s.slice(location.origin.length);else{var m=s.match(/^https?:\/\/([^\/]+)(\/.*)?$/);if(m&&/divarcargame\.ir$/i.test(m[1]))u=B+(m[2]||'');}
 if(o&&o.headers){var h=new Headers(o.headers);Array.from(h.keys()).forEach(function(k){if(keep.indexOf(k.toLowerCase())<0)h.delete(k);});o=Object.assign({},o,{headers:h});}
 }catch(e){}return f.call(this,u,o);};})();
 </script>
